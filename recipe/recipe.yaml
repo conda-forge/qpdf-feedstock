@@ -30,13 +30,51 @@ requirements:
     - ${{ pin_subpackage('qpdf') }}
 
 tests:
+  - package_contents:
+      bin:
+        - qpdf
+        - fix-qdf
+        - zlib-flate
+      include:
+        - qpdf/QPDF.hh
+        - qpdf/qpdf-c.h
+      lib:
+        - if: unix
+          then: qpdf
+      files:
+        - if: win
+          then:
+            # the DLL carries the SOVERSION (e.g. qpdf30.dll), the import lib does not
+            - Library/bin/qpdf*.dll
+            - Library/lib/qpdf.lib
+        - ${{ "Library/" if win }}lib/cmake/qpdf/qpdfConfig.cmake
+        - ${{ "Library/" if win }}lib/pkgconfig/libqpdf.pc
   - script:
       - if: unix
         then: which qpdf
       - if: win
         then: where qpdf
       - if: build_platform == target_platform
-        then: qpdf --help
+        then:
+          - qpdf --help
+          - qpdf --version
+          # only the OpenSSL crypto provider must be compiled in
+          - if: unix
+            then: test "$(qpdf --show-crypto)" = "openssl"
+          - if: win
+            then: qpdf --show-crypto | findstr /x openssl
+          # functional round trip on a sample PDF from the sources:
+          # check, split pages, AES-256 encrypt/decrypt (exercises OpenSSL)
+          - qpdf --check qpdf/qtest/qpdf/11-pages.pdf
+          - qpdf qpdf/qtest/qpdf/11-pages.pdf --pages . 1-5 -- five.pdf
+          - if: unix
+            then: test "$(qpdf --show-npages five.pdf)" = "5"
+          - qpdf --encrypt --user-password=u --owner-password=o --bits=256 -- five.pdf enc.pdf
+          - qpdf --password=u --decrypt enc.pdf dec.pdf
+          - qpdf --check dec.pdf
+    files:
+      source:
+        - qpdf/qtest/qpdf/11-pages.pdf
 
 about:
   license: Apache-2.0
